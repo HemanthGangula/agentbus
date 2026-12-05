@@ -7,8 +7,10 @@ All notable changes to AgentBus. Full notes for each release are on the
 
 ### Fixed
 - **A hard-linked file no longer takes extra disk space in a Copy workspace**
-  ([#93](https://github.com/staysup/agentbus/issues/93)). It was copied once
-  per name (a 32 MB file with 8 names took 257 MB); now it is copied once.
+  ([#93](https://github.com/staysup/agentbus/issues/93)). On a disk without
+  reflinks, such as ext4, it was copied once per name (a 32 MB file with 8 names
+  took 257 MB); now its other names link to one copy. A write in place through
+  one name then shows on all its names, as in your folder, and Review lists each.
 
 ## 0.6.11 (2026-12-04)
 
