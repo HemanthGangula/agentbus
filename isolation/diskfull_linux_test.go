@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/staysup/agentbus/workspace"
 )
 
 // On a disk with no room left, a copy that cannot be made and a checkpoint
@@ -62,6 +64,59 @@ func TestFullDisk(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A snapshot copy's walk goes on past a file it could not save. A file or a
+// folder it then cannot read does not hide that the disk was full.
+func TestFullDiskThenUnreadable(t *testing.T) {
+	disk, src := t.TempDir(), t.TempDir()
+	if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "size=12m"); err != nil {
+		t.Skipf("no disk can be mounted here: %v", err)
+	}
+	t.Cleanup(func() { syscall.Unmount(disk, syscall.MNT_DETACH) })
+	fixture(t, src, map[string]string{"a.bin": noise(1)})
+	b, _ := Get(Copy)
+	s, err := b.Open(Request{ID: "job_1", Workdir: filepath.Join(disk, "copies"), Folder: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close(s) })
+	// As a snapshot copy keeps its checkpoints: not in a private git.
+	if _, err := checkpoint(s, Base, copyBackend{}); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, s.Dir, map[string]string{"a.bin": noise(2)})
+	filler := filepath.Join(disk, "filler")
+	fill(t, disk, filler, 16<<10)
+	for _, what := range []string{"file", "folder"} {
+		if _, err := checkpoint(s, "t1", thenUnreadable{what: what}); !DiskFull(err) {
+			t.Errorf("a full disk, then an unreadable %s: %v, want the disk full", what, err)
+		}
+	}
+	if err := os.Remove(filler); err != nil {
+		t.Fatal(err)
+	}
+	for _, what := range []string{"file", "folder"} {
+		if _, err := checkpoint(s, "t1", thenUnreadable{what: what}); !errors.Is(err, errNotRead) {
+			t.Errorf("an unreadable %s alone: %v, want it not read", what, err)
+		}
+	}
+}
+
+// thenUnreadable takes the copy's files, then meets a file or a folder it
+// cannot read. The test may run as root, which reads every file there is.
+type thenUnreadable struct {
+	copyBackend
+	what string
+}
+
+func (k thenUnreadable) take(s *Space, t *trees, prev *treeState, save workspace.Hasher) (treeState, int, error) {
+	cur, n, err := k.copyBackend.take(s, t, prev, save)
+	if k.what == "folder" {
+		return treeState{}, 0, errNotRead // as Space.walk answers one
+	}
+	save("gone", filepath.Join(s.Dir, "gone"), nil)
+	return cur, n, err
 }
 
 // noise is 200 KB that git cannot make smaller, the same for a seed.

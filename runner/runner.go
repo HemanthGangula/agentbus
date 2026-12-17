@@ -892,10 +892,11 @@ const endDiskFull = "The turn's changes could not be recorded: the disk that hol
 
 // What a turn's changes say when its end checkpoint failed
 // (workspace.Changes.Error). It is kept with the turn's end, so a runner
-// that starts again still says which it was.
+// that starts again still says which it was. A turn that had already failed
+// keeps its own error, so there only this says what to do about a full disk.
 const (
 	changesNotRead  = "the workspace could not be read at the end"
-	changesDiskFull = "the disk was full at the end"
+	changesDiskFull = "the disk that holds the runner's copies was full at the end; the changes are still in the copy, so do not close it: free some space on that disk, then send a turn again"
 )
 
 // failNotKept makes a finish that would say finished say failed, as changes

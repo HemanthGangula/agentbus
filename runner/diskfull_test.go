@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/staysup/agentbus/queue"
@@ -69,6 +70,28 @@ func TestEndOnAFullDiskSaysSo(t *testing.T) {
 		if f.Status != queue.Failed || f.Reason != ReasonChangesNotKept || res.Error != endDiskFull {
 			t.Errorf("%s: %s, %s, %q, want failed, %s, %q", name, f.Status, f.Reason, res.Error, ReasonChangesNotKept, endDiskFull)
 		}
+	}
+}
+
+// A turn that had already failed keeps its own error, and its changes say
+// the disk was full and what to do: a full disk often fails the agent too.
+func TestFailedTurnOnAFullDiskSaysWhatToDo(t *testing.T) {
+	full := gitOnAFullDisk(t)
+	w := newUpdateWorld(t)
+	at := w.attempt(w.runner(t, &finishes{}, w.store))
+	write(t, filepath.Join(w.space.Dir, "a.txt"), "the turn's\n")
+	write(t, full, "")
+	f := queue.Finish{Status: queue.Failed, Result: mustJSON(queue.Result{State: "failed", Error: "the agent's own"})}
+	at.addChanges(context.Background(), &f)
+	res, err := queue.ReadResult(f.Result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != queue.Failed || res.Error != "the agent's own" {
+		t.Errorf("%s, %q, want failed with the agent's own error", f.Status, res.Error)
+	}
+	if res.Changes == nil || !strings.Contains(res.Changes.Error, "do not close it") || !strings.Contains(res.Changes.Error, "free some space") {
+		t.Errorf("changes %+v, want them to say to keep the copy and free some space", res.Changes)
 	}
 }
 

@@ -311,7 +311,7 @@ func checkpoint(s *Space, name string, k keeper) (Checkpoint, error) {
 		return Checkpoint{}, err
 	}
 	var saved []string
-	var unsaved error
+	var unsaved error // the disk full, before a file not read
 	save := func(_, p string, _ fs.FileInfo) (string, error) {
 		if err := s.stopCtx().Err(); err != nil {
 			return "", err
@@ -325,14 +325,16 @@ func checkpoint(s *Space, name string, k keeper) (Checkpoint, error) {
 			return "", err
 		}
 		if err != nil {
-			unsaved = errNotRead
+			if unsaved == nil {
+				unsaved = errNotRead
+			}
 			return "", errNotRead
 		}
 		saved = append(saved, h)
 		return h, nil
 	}
 	cur, files, err := k.take(s, t, prev, save)
-	if err == nil && prev != nil {
+	if unsaved != nil && prev != nil && (err == nil || errors.Is(err, errNotRead)) {
 		err = unsaved
 	}
 	if err != nil {
